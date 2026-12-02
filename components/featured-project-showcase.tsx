@@ -3,7 +3,8 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { ChevronLeft, ChevronRight, Expand, X } from "lucide-react";
 import Image from "next/image";
-import { useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { animate, motionValue } from "framer-motion";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from "react";
 import { useTheme } from "next-themes";
 import type { Project, ProjectPreviewImage } from "@/lib/portfolio-data";
 
@@ -33,7 +34,7 @@ export function FeaturedProjectShowcase({ project }: { project: Project }) {
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const images = getScreenshots(project, mounted && resolvedTheme === "light");
 
-  // Reset selection
+  // Reset the native scroll
   return <ScreenshotCarousel key={images.map((image) => image.src).join("|")} images={images} title={project.title} />;
 }
 
@@ -42,6 +43,12 @@ function ScreenshotCarousel({ images, title }: { images: Screenshot[]; title: st
   const slidesRef = useRef<(HTMLButtonElement | null)[]>([]);
   const openerRef = useRef<HTMLButtonElement | null>(null);
   const selectionRef = useRef(0);
+  const targetRef = useRef(0);
+  const motionRef = useRef<ReturnType<typeof animate> | null>(null);
+  const [scrollPosition] = useState(() => motionValue(0));
+  const geometryRef = useRef<{ center: number; width: number }[]>([]);
+  const reducedRef = useRef(false);
+  const pointerRef = useRef<{ x: number; y: number; dragged: boolean } | null>(null);
   const [active, setActive] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const instructionsId = useId();
@@ -49,16 +56,68 @@ function ScreenshotCarousel({ images, title }: { images: Screenshot[]; title: st
   const count = images.length;
   const image = images[active];
 
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    function updatePreference() {
+      reducedRef.current = reduced.matches;
+      if (reduced.matches) {
+        motionRef.current?.stop();
+        delete viewport!.dataset.animating;
+        const selected = geometryRef.current[targetRef.current];
+        if (selected) viewport!.scrollLeft = selected.center - viewport!.clientWidth / 2;
+      }
+      onScroll();
+    }
+    function measure() {
+      motionRef.current?.stop();
+      delete viewport!.dataset.animating;
+      geometryRef.current = slidesRef.current.map((slide) => ({
+        center: slide ? slide.offsetLeft + slide.offsetWidth / 2 : 0,
+        width: slide?.offsetWidth ?? 1,
+      }));
+      const selected = geometryRef.current[targetRef.current];
+      if (selected) viewport!.scrollLeft = selected.center - viewport!.clientWidth / 2;
+      scrollPosition.jump(viewport!.scrollLeft);
+      onScroll();
+    }
+    reducedRef.current = reduced.matches;
+    const resize = new ResizeObserver(measure);
+    resize.observe(viewport);
+    reduced.addEventListener("change", updatePreference);
+    measure();
+    return () => {
+      resize.disconnect();
+      reduced.removeEventListener("change", updatePreference);
+      motionRef.current?.stop();
+    };
+    // Sources are immutable for this keyed carousel instance.
+  }, [scrollPosition]);
+
   function onScroll() {
     const viewport = viewportRef.current;
-    const first = slidesRef.current[0];
-    const second = slidesRef.current[1];
-    if (!viewport || !first || !second) return;
+    if (!viewport) return;
     viewport.dataset.scrolled = "true";
-    const center = viewport.scrollLeft + viewport.clientWidth / 2;
-    const next = Math.max(0, Math.min(count - 1, Math.round(
-      (center - first.offsetLeft - first.offsetWidth / 2) / (second.offsetLeft - first.offsetLeft),
-    )));
+    const width = viewport.clientWidth;
+    const center = viewport.scrollLeft + width / 2;
+    let next = 0;
+    let distance = Infinity;
+    geometryRef.current.forEach((geometry, index) => {
+      const delta = geometry.center - center;
+      if (Math.abs(delta) < distance) { distance = Math.abs(delta); next = index; }
+      // Cached geometry avoids layout reads during scrolling. Only visible neighbors move.
+      if (Math.abs(delta) > width / 2 + geometry.width / 2 + 32) return;
+      const offset = Math.max(-1, Math.min(1, delta / Math.max(geometry.width, 160)));
+      const slide = slidesRef.current[index];
+      if (!slide) return;
+      slide.style.transform = reducedRef.current ? "none" : `perspective(900px) rotateY(${-offset * 4}deg) scale(${1 - Math.abs(offset) * 0.025})`;
+      slide.style.opacity = String(1 - Math.abs(offset) * 0.3);
+    });
+    if (!viewport.dataset.animating) {
+      targetRef.current = next;
+      scrollPosition.jump(viewport.scrollLeft);
+    }
     if (selectionRef.current !== next) {
       selectionRef.current = next;
       setActive(next);
@@ -68,23 +127,46 @@ function ScreenshotCarousel({ images, title }: { images: Screenshot[]; title: st
   function goTo(index: number) {
     const next = Math.max(0, Math.min(index, count - 1));
     if (expanded) {
+      targetRef.current = next;
       selectionRef.current = next;
       setActive(next);
       return;
     }
     const viewport = viewportRef.current;
-    const slide = slidesRef.current[next];
-    if (!viewport || !slide) return;
-    viewport.scrollTo({
-      left: slide.offsetLeft - (viewport.clientWidth - slide.clientWidth) / 2,
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    const geometry = geometryRef.current[next];
+    if (!viewport || !geometry) return;
+    targetRef.current = next;
+    motionRef.current?.stop();
+    const left = geometry.center - viewport.clientWidth / 2;
+    if (reducedRef.current) {
+      viewport.scrollLeft = left;
+      onScroll();
+      return;
+    }
+    viewport.dataset.animating = "true";
+    motionRef.current = animate(scrollPosition, left, {
+      type: "spring", stiffness: 160, damping: 27, mass: 0.85,
+      restDelta: 0.3, restSpeed: 3,
+      onUpdate: (value) => { viewport.scrollLeft = value; },
+      onComplete: () => {
+        viewport.scrollLeft = left;
+        delete viewport.dataset.animating;
+        onScroll();
+      },
     });
+  }
+
+  function interruptMotion() {
+    motionRef.current?.stop();
+    if (viewportRef.current) delete viewportRef.current.dataset.animating;
+    targetRef.current = selectionRef.current;
+    if (viewportRef.current) scrollPosition.jump(viewportRef.current.scrollLeft);
   }
 
   function onKeyDown(event: KeyboardEvent) {
     const destination = {
-      ArrowLeft: active - 1,
-      ArrowRight: active + 1,
+      ArrowLeft: targetRef.current - 1,
+      ArrowRight: targetRef.current + 1,
       Home: 0,
       End: count - 1,
     }[event.key];
@@ -101,19 +183,29 @@ function ScreenshotCarousel({ images, title }: { images: Screenshot[]; title: st
 
   return (
     <Dialog.Root open={expanded} onOpenChange={setExpanded}>
-      <div className="featured-showcase" role="region" aria-roledescription={count > 1 ? "carousel" : undefined} aria-label={`${title} screenshots`} onKeyDown={onKeyDown}>
+      <div className="featured-showcase" style={{
+        "--first-ratio": images[0].width / images[0].height,
+        "--last-ratio": images[count - 1].width / images[count - 1].height,
+        "--stage-ratio": Math.max(1.35, Math.min(2.1, images[0].width / images[0].height)),
+      } as CSSProperties} role="region" aria-roledescription={count > 1 ? "carousel" : undefined} aria-label={`${title} screenshots`} onKeyDown={onKeyDown}>
         <p id={instructionsId} className="sr-only">Use the left and right arrow keys, Home, or End to browse screenshots. Activate a screenshot to expand it.</p>
         <div
           id={viewportId}
           ref={viewportRef}
           className="featured-showcase-viewport"
           data-single={count === 1 || undefined}
-          data-portrait={images.every((item) => item.width < item.height) || undefined}
           tabIndex={0}
           aria-describedby={instructionsId}
           onScroll={onScroll}
-          onPointerDown={() => {
+          onWheel={interruptMotion}
+          onPointerDown={(event) => {
+            interruptMotion();
+            pointerRef.current = { x: event.clientX, y: event.clientY, dragged: false };
             if (viewportRef.current) delete viewportRef.current.dataset.scrolled;
+          }}
+          onPointerMove={(event) => {
+            const pointer = pointerRef.current;
+            if (pointer && Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) > 8) pointer.dragged = true;
           }}
         >
           {images.map((item, index) => (
@@ -123,12 +215,13 @@ function ScreenshotCarousel({ images, title }: { images: Screenshot[]; title: st
               type="button"
               className="featured-showcase-slide"
               data-index={index}
+              style={{ "--screenshot-ratio": item.width / item.height } as CSSProperties}
               data-active={index === active}
               tabIndex={index === active ? 0 : -1}
               aria-label={`${index === active ? "Expand" : "View"} ${item.label} screenshot, ${index + 1} of ${count}`}
               aria-haspopup="dialog"
               onClick={(event) => {
-                if (event.detail !== 0 && viewportRef.current?.dataset.scrolled) return;
+                if (event.detail !== 0 && (pointerRef.current?.dragged || viewportRef.current?.dataset.scrolled)) return;
                 if (index !== active) { goTo(index); return; }
                 openerRef.current = event.currentTarget;
                 setExpanded(true);
@@ -153,8 +246,8 @@ function ScreenshotCarousel({ images, title }: { images: Screenshot[]; title: st
           {count > 1 && (
             <div className="featured-showcase-navigation">
               <span className="featured-showcase-position" aria-hidden="true">{String(active + 1).padStart(2, "0")} <span>/ {String(count).padStart(2, "0")}</span></span>
-              <button type="button" className="featured-showcase-arrow" aria-label={`Previous ${title} screenshot`} aria-controls={viewportId} disabled={active === 0} onClick={() => goTo(active - 1)}><ChevronLeft size={16} aria-hidden="true" /></button>
-              <button type="button" className="featured-showcase-arrow" aria-label={`Next ${title} screenshot`} aria-controls={viewportId} disabled={active === count - 1} onClick={() => goTo(active + 1)}><ChevronRight size={16} aria-hidden="true" /></button>
+              <button type="button" className="featured-showcase-arrow" aria-label={`Previous ${title} screenshot`} aria-controls={viewportId} aria-disabled={active === 0} onClick={() => goTo(targetRef.current - 1)}><ChevronLeft size={14} strokeWidth={1.6} aria-hidden="true" /></button>
+              <button type="button" className="featured-showcase-arrow" aria-label={`Next ${title} screenshot`} aria-controls={viewportId} aria-disabled={active === count - 1} onClick={() => goTo(targetRef.current + 1)}><ChevronRight size={14} strokeWidth={1.6} aria-hidden="true" /></button>
             </div>
           )}
           <span className="sr-only" role="status" aria-atomic="true">{image.label}, screenshot {active + 1} of {count}</span>
