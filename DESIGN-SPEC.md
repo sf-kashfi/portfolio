@@ -64,6 +64,18 @@ boundaries contain interactive portfolio behavior, galleries, theme controls,
 and canvas effects. Existing Radix, React Hook Form, Zod, Framer Motion, GSAP,
 Tailwind, and Lucide dependencies are reused. No new runtime dependency is needed.
 
+## Featured project screenshots
+
+- The featured cards use `FeaturedProjectShowcase`; project dialogs retain their existing gallery.
+- Audit: inconsistent phone overlaps, small supporting panels, cropped interfaces, heavy preview shadows, and decorative browser chrome weakened the otherwise quiet card hierarchy.
+- Direction: a carousel-led image stage with a clear primary screenshot, muted neighboring previews, and a compact caption/navigation row. A folder interaction would obscure detailed product UI; a combined folder/carousel engine adds complexity without improving inspection.
+- Shared surface, border, radius, spacing, and typography tokens integrate the stage into both themes. Portrait-only collections use centered, narrow frames; mixed collections retain a consistent full-width stage. Images are contained without cropping or distortion.
+- Authored preview sources appear first, followed by the remaining project images without duplicates or a fixed count limit. Light-theme preview sources retain priority when available.
+- Native overflow and CSS scroll snapping provide touch/trackpad navigation. Arrow buttons and Left/Right/Home/End support keyboard browsing. Screenshot buttons open the existing Radix-based lightbox treatment; Escape closes it and focus returns to the selected screenshot.
+- Reserved dimensions prevent image-induced layout shifts. Next.js responsive images are lazy-loaded, and React state updates only when selection changes. Motion uses short opacity/transform transitions and respects reduced-motion preferences.
+- Validation for this change: lint, TypeScript, all three existing gallery tests, and production build passed. Edge/Chromium automation checked 320, 390, 640, 768, 960, 1100, 1440, and 1920px in both themes, with no detected overflow or distortion. Verified navigation boundaries, keyboard focus movement, expanded-view navigation, Escape/focus restoration, case-study actions, normal/reduced motion, touch swipe and tap-after-swipe. Temporary fixtures verified single landscape, single portrait, two mixed-aspect screenshots, and empty collections; those fixtures were removed afterward. No runtime errors were recorded in the final homepage checks.
+- Screenshots were captured at 390, 768, and 1440px in both themes. Image inspection is unavailable in this session, so capture and browser geometry checks do not constitute a visual review of those screenshots.
+
 ## Validation
 
 - `npm run lint`, `npm run typecheck`, `npm run test:gallery`, and `npm run build` completed successfully.

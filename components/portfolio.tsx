@@ -28,6 +28,7 @@ import { useTheme } from "next-themes";
 import Image from "next/image";
 import Link from "next/link";
 import { AccordionGallery } from "@/components/accordion-gallery";
+import { FeaturedProjectShowcase } from "@/components/featured-project-showcase";
 import { HeroVisual } from "@/components/hero-visual";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { useEffect, useState, useSyncExternalStore, type Ref } from "react";
@@ -414,7 +415,7 @@ function FeaturedProjectCard({ project, index }: { project: Project; index: numb
       delay={index * 0.08}
       className={cn("project-card surface-light", `accent-${project.accent}`, "min-w-0 sm:col-span-1")}
     >
-      <ProjectPreview project={project} />
+      {project.images?.length ? <FeaturedProjectShowcase project={project} /> : <ProjectPreview project={project} />}
       <div className="project-copy min-w-0">
         <div className="project-label-row">
           <span className="project-eyebrow">{project.eyebrow}</span>
