@@ -4,12 +4,12 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { ChevronLeft, ChevronRight, Expand, X } from "lucide-react";
 import Image from "next/image";
 import { animate, motionValue } from "framer-motion";
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { useTheme } from "next-themes";
+import { ProjectCover } from "./project-cover";
 import type { Project, ProjectPreviewImage } from "@/lib/portfolio-data";
 
 type Screenshot = ProjectPreviewImage & { width: number; height: number };
-const emptySubscribe = () => () => {};
 
 function getScreenshots(project: Project, light: boolean): Screenshot[] {
   const images = project.images ?? [];
@@ -30,9 +30,39 @@ function getScreenshots(project: Project, light: boolean): Screenshot[] {
 }
 
 export function FeaturedProjectShowcase({ project }: { project: Project }) {
+  return (
+    <Dialog.Root>
+      <Dialog.Trigger className="project-cover" aria-label={`Open ${project.title} screenshot gallery`}>
+        <ProjectCover project={project} />
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="gallery-lightbox-overlay" />
+        <Dialog.Content
+          className="gallery-lightbox showcase-gallery"
+          aria-describedby={undefined}
+          onOpenAutoFocus={(event) => {
+            if (!(event.target instanceof HTMLElement)) return;
+            const slide = event.target.querySelector<HTMLElement>(".featured-showcase-slide[data-active=true]");
+            if (slide) {
+              event.preventDefault();
+              slide.focus({ preventScroll: true });
+            }
+          }}
+        >
+          <div className="gallery-lightbox-top">
+            <Dialog.Title>{project.title}</Dialog.Title>
+            <Dialog.Close className="gallery-lightbox-close" aria-label="Close gallery"><X size={20} /></Dialog.Close>
+          </div>
+          <ProjectScreenshots project={project} />
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function ProjectScreenshots({ project }: { project: Project }) {
   const { resolvedTheme } = useTheme();
-  const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
-  const images = getScreenshots(project, mounted && resolvedTheme === "light");
+  const images = getScreenshots(project, resolvedTheme === "light");
 
   // Reset the native scroll
   return <ScreenshotCarousel key={images.map((image) => image.src).join("|")} images={images} title={project.title} />;
@@ -55,6 +85,7 @@ function ScreenshotCarousel({ images, title }: { images: Screenshot[]; title: st
   const viewportId = useId();
   const count = images.length;
   const image = images[active];
+  const syncPosition = useEffectEvent(onScroll);
 
   useEffect(() => {
     const viewport = viewportRef.current;
@@ -68,7 +99,7 @@ function ScreenshotCarousel({ images, title }: { images: Screenshot[]; title: st
         const selected = geometryRef.current[targetRef.current];
         if (selected) viewport!.scrollLeft = selected.center - viewport!.clientWidth / 2;
       }
-      onScroll();
+      syncPosition();
     }
     function measure() {
       motionRef.current?.stop();
@@ -80,7 +111,7 @@ function ScreenshotCarousel({ images, title }: { images: Screenshot[]; title: st
       const selected = geometryRef.current[targetRef.current];
       if (selected) viewport!.scrollLeft = selected.center - viewport!.clientWidth / 2;
       scrollPosition.jump(viewport!.scrollLeft);
-      onScroll();
+      syncPosition();
     }
     reducedRef.current = reduced.matches;
     const resize = new ResizeObserver(measure);
@@ -232,7 +263,7 @@ function ScreenshotCarousel({ images, title }: { images: Screenshot[]; title: st
                 alt={item.alt}
                 width={item.width}
                 height={item.height}
-                sizes={item.width < item.height ? "150px" : "(max-width: 639px) 85vw, (max-width: 1280px) 40vw, 520px"}
+                sizes={item.width < item.height ? "min(85vw, 360px)" : "min(90vw, 1080px)"}
                 loading="lazy"
                 draggable={false}
                 className="featured-showcase-image"
@@ -254,7 +285,7 @@ function ScreenshotCarousel({ images, title }: { images: Screenshot[]; title: st
         </div>
       </div>
       <Dialog.Portal>
-        <Dialog.Overlay className="gallery-lightbox-overlay" />
+        <Dialog.Overlay className="gallery-lightbox-overlay featured-showcase-overlay" />
         <Dialog.Content
           className="gallery-lightbox featured-showcase-lightbox"
           onKeyDown={onKeyDown}

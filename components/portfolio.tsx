@@ -114,7 +114,8 @@ function Reveal({
       ref={ref}
       className={className}
       variants={reveal}
-      initial={reduceMotion ? false : "hidden"}
+      data-reveal=""
+      initial="hidden"
       whileInView="visible"
       viewport={{ once: true, margin: "-48px" }}
       transition={{ duration: reduceMotion ? 0 : 0.4, delay: reduceMotion ? 0 : delay, ease: [0.22, 1, 0.36, 1] }}
