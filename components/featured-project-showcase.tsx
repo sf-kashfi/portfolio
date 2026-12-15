@@ -4,9 +4,8 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { ChevronLeft, ChevronRight, Expand, X } from "lucide-react";
 import Image from "next/image";
 import { animate, motionValue } from "framer-motion";
-import { useEffect, useEffectEvent, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from "react";
 import { useTheme } from "next-themes";
-import { ProjectCover } from "./project-cover";
 import type { Project, ProjectPreviewImage } from "@/lib/portfolio-data";
 
 type Screenshot = ProjectPreviewImage & { width: number; height: number };
@@ -27,6 +26,27 @@ function getScreenshots(project: Project, light: boolean): Screenshot[] {
     const original = images.find((item) => item.src === image.src);
     return [{ ...image, width: original?.width ?? 1024, height: original?.height ?? 512 }];
   });
+}
+
+const emptySubscribe = () => () => {};
+
+function ProjectCover({ project }: { project: Project }) {
+  const { resolvedTheme } = useTheme();
+  const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
+  if (!mounted || !project.cover) return null;
+
+  const wide = project.previewVariant === "workspace" || project.previewVariant === "trading";
+  return (
+    <Image
+      src={resolvedTheme === "dark" ? project.cover.dark : project.cover.light}
+      alt=""
+      fill
+      draggable={false}
+      sizes={wide
+        ? "(max-width: 767px) 90vw, (max-width: 1349px) 50vw, 680px"
+        : "(max-width: 767px) 90vw, (max-width: 1349px) 40vw, 525px"}
+    />
+  );
 }
 
 export function FeaturedProjectShowcase({ project }: { project: Project }) {

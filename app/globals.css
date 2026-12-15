@@ -1076,6 +1076,17 @@ button, a { -webkit-tap-highlight-color: transparent; }
   }
 
   /* Projects --------------------------------------------------------------- */
+  #work {
+    --heading-space: clamp(16px, 2vw, 26px);
+    --grid-gap: clamp(14px, 1.6vw, 22px);
+  }
+
+  @media (max-width: 480px) {
+    #work { --section-inline: 12px; }
+    #work .section-heading { row-gap: 10px; }
+    #work .section-heading h2 { font-size: clamp(1.5rem, 7.3vw, 1.875rem); }
+  }
+
   .projects-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -1198,19 +1209,30 @@ button, a { -webkit-tap-highlight-color: transparent; }
     box-shadow: var(--shadow-soft);
   }
 
-  .project-1,
-  .project-2,
-  .project-3,
-  .project-4,
-  .projects-grid > .project-card {
-    display: block;
-    grid-column: 1 / -1;
+  .project-workspace { --cover-ratio: 16 / 9; --cover-bg: var(--surface-lavender); }
+  .project-banking { --cover-ratio: 4 / 3; --cover-bg: var(--surface-blue); }
+  .project-investor { --cover-ratio: 3 / 2; --cover-bg: var(--surface-mint); }
+  .project-trading { --cover-ratio: 16 / 9; --cover-bg: var(--surface-warm); }
+
+  @media (min-width: 768px) {
+    .projects-grid { grid-template-columns: repeat(24, minmax(0, 1fr)); }
+
+    /* Share the media and caption baselines within each pair. */
+    .project-card {
+      display: grid;
+      grid-row: span 2;
+      grid-template-rows: subgrid;
+      row-gap: 0;
+    }
+
+    .project-workspace, .project-trading { grid-column: span 13; }
+    .project-banking, .project-investor { grid-column: span 11; }
   }
 
-  .projects-grid > .project-card { display: flex; flex-direction: column; }
-  .projects-grid .project-preview { flex-shrink: 0; }
-  .projects-grid .project-copy { display: flex; flex: 1; flex-direction: column; align-items: flex-start; }
-  .projects-grid .project-copy > .text-link { margin-top: auto; }
+  @media (min-width: 1024px) {
+    .project-workspace { grid-column: span 14; }
+    .project-banking { grid-column: span 10; }
+  }
 
   .project-preview {
     position: relative;
@@ -1226,16 +1248,28 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .project-cover {
     display: block;
     position: relative;
-    flex-shrink: 0;
+    align-self: stretch;
     width: 100%;
-    aspect-ratio: 1.8;
-    min-height: 150px;
-    max-height: 240px;
     padding: 0;
     border: 0;
     background: var(--surface-2);
     cursor: zoom-in;
   }
+
+  .project-cover::before {
+    content: "";
+    display: block;
+    aspect-ratio: var(--cover-ratio);
+  }
+
+  .project-cover img {
+    padding: 2.5%;
+    object-fit: contain;
+  }
+
+  /* The banking collage bleeds to the edges. OMS has transparent vertical margins. */
+  .project-cover img { padding: 0; object-fit: cover; }
+  .project-trading .project-cover img { padding-block: 0; object-fit: cover; object-position: 50% 42%; }
 
   .project-cover:focus-visible::after {
     content: "";
@@ -1755,8 +1789,12 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .preview-table span:nth-child(2) { width: 86%; }
   .preview-table span:nth-child(3) { width: 72%; }
 
-  .project-copy { padding: var(--card-padding); }
-  .project-label-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .project-copy {
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    padding: clamp(14px, 1.4vw, 20px) clamp(14px, 1.6vw, 22px) 6px;
+  }
 
   .project-eyebrow,
   .confidential {
@@ -1774,15 +1812,45 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .confidential { color: var(--muted); }
 
   .project-copy h3 {
-    margin: var(--space-4) 0 var(--space-3);
-    font-size: var(--text-card);
+    margin: 0 0 5px;
+    font-size: clamp(1.125rem, 7.5cqi, var(--text-card));
     font-weight: 700;
     letter-spacing: -0.035em;
     line-height: 1.2;
     text-wrap: balance;
   }
 
-  .project-copy > p { max-width: var(--text-measure); margin: 0; color: var(--muted); line-height: 1.7; }
+  .project-copy > p {
+    margin: 0 0 3px;
+    color: var(--muted);
+    font-size: clamp(0.875rem, 1.1vw, 0.9375rem);
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+
+  .project-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: auto;
+  }
+
+  .project-meta > span {
+    color: var(--muted);
+    font: 0.6875rem/1.5 var(--font-geist-mono), monospace;
+    text-wrap: balance;
+  }
+
+  .project-meta .text-link { flex: none; }
+
+  @container (max-width: 360px) {
+    .project-meta > span > span:nth-child(3) { display: none; }
+  }
+
+  @container (max-width: 246px) {
+    .project-meta > span > span:nth-child(2) { display: none; }
+  }
 
   .project-signals {
     display: grid;
@@ -1825,7 +1893,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .project-archive {
     display: flex;
     margin-top: var(--grid-gap);
-    padding: var(--card-padding);
+    padding: 14px clamp(14px, 1.6vw, 22px);
     align-items: flex-start;
     flex-direction: column;
     gap: 18px;

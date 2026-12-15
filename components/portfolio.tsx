@@ -348,7 +348,7 @@ function ProjectDialog({ project }: { project: Project }) {
     <Dialog.Root>
       <Dialog.Trigger asChild>
         <button className="text-link" type="button" aria-label={`View ${project.title} case study`}>
-          View case study <ArrowRight size={16} />
+          Case study <ArrowRight size={16} />
         </button>
       </Dialog.Trigger>
       <Dialog.Portal>
@@ -414,17 +414,18 @@ function FeaturedProjectCard({ project, index }: { project: Project; index: numb
     <Reveal
       ref={surfaceRef}
       delay={index * 0.08}
-      className={cn("project-card surface-light", `accent-${project.accent}`, "min-w-0 sm:col-span-1")}
+      className={cn("project-card surface-light min-w-0", `accent-${project.accent}`, `project-${project.previewVariant}`)}
     >
-      {project.images?.length ? <FeaturedProjectShowcase project={project} /> : <ProjectPreview project={project} />}
+      {project.cover && project.images?.length ? <FeaturedProjectShowcase project={project} /> : <ProjectPreview project={project} />}
       <div className="project-copy min-w-0">
-        <div className="project-label-row">
-          <span className="project-eyebrow">{project.eyebrow}</span>
-        </div>
         <h3>{project.title}</h3>
-        <p>{project.summary}</p>
-        <div className="tech-row">{project.tech.slice(0, 4).map((tech) => <span key={tech}>{tech}</span>)}</div>
-        <ProjectDialog project={project} />
+        <p>{project.cover?.caption ?? project.summary}</p>
+        <div className="project-meta">
+          <span>
+            {project.tech.slice(0, 3).map((tech, i) => <span key={tech}>{i > 0 && " · "}{tech}</span>)}
+          </span>
+          <ProjectDialog project={project} />
+        </div>
       </div>
     </Reveal>
   );
@@ -579,9 +580,9 @@ export function Portfolio({ headline }: { headline: React.ReactNode }) {
             index="01"
             eyebrow="Featured Projects"
             title="Built for complexity. Designed for people."
-            copy="Selected enterprise products and platforms I've designed and built. Explore each case study for the product challenge, engineering approach, stack, and measurable outcomes."
+            copy="Select a mockup to browse product screens. Each case study covers the engineering decisions behind them."
           />
-          <div className={cn("projects-grid", "grid grid-cols-1 sm:grid-cols-2")}>
+          <div className="projects-grid">
             {projects.slice(0, 4).map((project, index) => (
               <FeaturedProjectCard key={project.slug} project={project} index={index} />
             ))}
@@ -589,7 +590,7 @@ export function Portfolio({ headline }: { headline: React.ReactNode }) {
           <Reveal
             className={cn(
               "project-archive",
-              "flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between",
+              "flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between",
             )}
           >
             <div className="min-w-0"><span>SMS Sender</span><h3>Targeted messaging & campaign operations</h3></div>
