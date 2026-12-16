@@ -3,7 +3,7 @@ import { fragmentShader, vertexShader } from "./shaders";
 import { BLUSH_SIZE, createBlushMask } from "./blush-mask";
 
 const GRID = 128;
-const ALPHA_SIZE = 128;
+const ALPHA_SIZE = BLUSH_SIZE;
 type Point = { u: number; v: number };
 type Slot = { pointer: number | null; u: number; v: number; x: number; y: number; tx: number; ty: number; vx: number; vy: number; live: boolean };
 
@@ -16,8 +16,7 @@ export class PortraitEngine {
   private blushTexture: WebGLTexture | null = null;
   private blushLayers = new Map<Expression, number>();
   private uniforms: Record<string, WebGLUniformLocation | null> = {};
-  private alpha: Uint8ClampedArray = new Uint8ClampedArray();
-  private outline: Point[][] = [];
+  private silhouettes = new Map<Expression, { alpha: Uint8Array; outline: Point[][] }>();
   private slots: Slot[] = Array.from({ length: 4 }, () => ({ pointer: null, u: 0, v: 0, x: 0, y: 0, tx: 0, ty: 0, vx: 0, vy: 0, live: false }));
   private grabs = new Float32Array(16);
   private stage = { x: 1, y: 1, size: 1 };
@@ -45,7 +44,7 @@ export class PortraitEngine {
     this.gl = gl;
     try {
       this.program = this.compile();
-      for (const name of ["uView", "uStage", "uPortrait", "uGrab[0]", "uJolt", "uA", "uB", "uMix", "uBackdrop", "uBackdropShape", "uCheeks", "uFace", "uNose", "uFlush", "uBlush", "uBlushLayers"]) {
+      for (const name of ["uView", "uStage", "uPortrait", "uGrab[0]", "uJolt", "uA", "uB", "uMix", "uBackdrop", "uFlush", "uBlush", "uBlushLayers"]) {
         this.uniforms[name] = gl.getUniformLocation(this.program, name);
       }
       this.createMesh();
@@ -60,7 +59,6 @@ export class PortraitEngine {
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.activeTexture(gl.TEXTURE0);
       this.addExpression("base", base);
-      this.createAlpha(base);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     } catch (error) {
@@ -124,57 +122,63 @@ export class PortraitEngine {
 
   addExpression(key: Expression, image: HTMLImageElement) {
     if (this.disposed || this.textures.has(key)) return;
-    // Bounded 1024px uploads also keep the 14-expression texture budget at ~56MB.
+    // The WebPs are square. Fit uniformly and keep 1:1 sampling at native size.
     const c = document.createElement("canvas");
     c.width = c.height = 1024;
     const ctx = c.getContext("2d");
     if (!ctx) throw new Error("Cannot prepare portrait");
-    const r = registration[key] ?? { scale: 1, x: 0, y: 0 };
-    ctx.drawImage(image, (0.5 - r.scale / 2 + r.x) * 1024, (0.5 - r.scale / 2 + r.y) * 1024, r.scale * 1024, r.scale * 1024);
-    const gl = this.gl;
-    const texture = gl.createTexture();
-    if (!texture) throw new Error("Cannot allocate texture");
-    this.textures.set(key, texture);
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    // Read the same registered image used by the portrait, so expression
-    // framing and changing features cannot make a static mask drift.
+    const [dx, dy] = registration[key];
+    const scale = c.width / Math.max(image.naturalWidth, image.naturalHeight);
+    const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
+    ctx.drawImage(image, (c.width - w) / 2 + dx, (c.height - h) / 2 + dy, w, h);
     const maskCanvas = document.createElement("canvas");
     maskCanvas.width = maskCanvas.height = BLUSH_SIZE;
     const maskContext = maskCanvas.getContext("2d", { willReadFrequently: true });
-    if (!maskContext) throw new Error("Cannot prepare blush mask");
+    if (!maskContext) throw new Error("Cannot prepare portrait masks");
     maskContext.drawImage(c, 0, 0, BLUSH_SIZE, BLUSH_SIZE);
-    const mask = createBlushMask(maskContext.getImageData(0, 0, BLUSH_SIZE, BLUSH_SIZE).data);
+    const pixels = maskContext.getImageData(0, 0, BLUSH_SIZE, BLUSH_SIZE).data;
+    const mask = createBlushMask(pixels);
+    const silhouette = this.createSilhouette(pixels);
+    const gl = this.gl;
+    const texture = gl.createTexture();
+    if (!texture) throw new Error("Cannot allocate texture");
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     const layer = this.blushLayers.size;
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.blushTexture);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, BLUSH_SIZE, BLUSH_SIZE, 1, gl.RED, gl.UNSIGNED_BYTE, mask);
+    this.textures.set(key, texture);
+    this.silhouettes.set(key, silhouette);
     this.blushLayers.set(key, layer);
     gl.activeTexture(gl.TEXTURE0);
     maskCanvas.width = maskCanvas.height = 1;
     c.width = c.height = 1;
   }
 
-  private opaque(u: number, v: number) {
-    if (u < 0 || v < 0 || u >= 1 || v >= 1) return false;
-    return this.alpha[(Math.floor(v * ALPHA_SIZE) * ALPHA_SIZE + Math.floor(u * ALPHA_SIZE)) * 4 + 3] > 160;
+  private get silhouette() {
+    return this.silhouettes.get(this.mix < 0.5 ? this.a : this.b)!;
   }
 
-  private createAlpha(image: HTMLImageElement) {
-    const c = document.createElement("canvas");
-    c.width = c.height = ALPHA_SIZE;
-    const ctx = c.getContext("2d", { willReadFrequently: true });
-    if (!ctx) throw new Error("Cannot prepare hit mask");
-    ctx.drawImage(image, 0, 0, ALPHA_SIZE, ALPHA_SIZE);
-    this.alpha = ctx.getImageData(0, 0, ALPHA_SIZE, ALPHA_SIZE).data;
-    const n = 64;
-    const solid = (x: number, y: number) => x >= 0 && y >= 0 && x < n && y < n && this.opaque((x + 0.5) / n, (y + 0.5) / n);
+  private opaque(u: number, v: number, alpha = this.silhouette.alpha) {
+    if (u < 0 || v < 0 || u >= 1 || v >= 1) return false;
+    return alpha[Math.floor(v * ALPHA_SIZE) * ALPHA_SIZE + Math.floor(u * ALPHA_SIZE)] >= 128;
+  }
+
+  private createSilhouette(pixels: Uint8ClampedArray) {
+    const alpha = new Uint8Array(ALPHA_SIZE ** 2);
+    for (let i = 0; i < alpha.length; i++) alpha[i] = pixels[i * 4 + 3];
+    const outline: Point[][] = [];
+    const n = GRID;
+    const solid = (x: number, y: number) => this.opaque((x + 0.5) / n, (y + 0.5) / n, alpha);
     const edges = new Map<string, [number, number][]>();
     const add = (x: number, y: number, tx: number, ty: number) => {
       const key = `${x},${y}`;
@@ -202,9 +206,9 @@ export class PortraitEngine {
         if (!list.length) edges.delete(key);
         key = next.join(",");
       } while (key !== first);
-      if (loop.length > 3) this.outline.push(loop);
+      if (loop.length > 3) outline.push(loop);
     }
-    c.width = c.height = 1;
+    return { alpha, outline };
   }
 
   resize(w: number, h: number, stage: { x: number; y: number; size: number }) {
@@ -234,25 +238,36 @@ export class PortraitEngine {
   setFace(key: Expression): Expression {
     const resolved = this.textures.has(key) ? key : "base";
     if (resolved === this.b) return resolved;
-    if (this.mix >= 0.5) this.a = this.b;
+    if (resolved === this.a && !this.reducedMotion) {
+      this.a = this.b;
+      this.mix = 1 - this.mix;
+    } else {
+      if (this.mix >= 0.5) this.a = this.b;
+      this.mix = this.reducedMotion ? 1 : 0;
+    }
     this.b = resolved;
-    this.mix = this.reducedMotion ? 1 : 0;
+    this.outlineDirty = true;
     this.wake();
     return resolved;
   }
 
   private deform(u: number, v: number): [number, number] {
     const portrait = rig.portrait;
-    let x = portrait.x + (u + this.jolt.x) * portrait.scale;
-    let y = portrait.y + (v + this.jolt.y) * portrait.scale;
     for (const s of this.slots) {
       if (!s.live) continue;
-      const sigma = 0.064 * (1 + 0.4 * Math.hypot(s.x, s.y));
-      const weight = Math.exp(-((u - s.u) ** 2 + (v - s.v) ** 2) / (2 * sigma * sigma));
-      x += s.x * weight;
-      y += s.y * weight;
+      const dx = u - s.u, dy = v - s.v;
+      const forward = Math.max(0, dx * s.x + dy * s.y);
+      const variance = rig.pullRadius ** 2;
+      const distance2 = dx * dx + dy * dy - forward ** 2 / (s.x ** 2 + s.y ** 2 + variance / 0.75 ** 2);
+      let weight = Math.exp(-distance2 / (2 * variance));
+      if (s.y < 0) {
+        const t = Math.max(0, Math.min(1, (v - rig.neck.collar) / (rig.shirtEdge - rig.neck.collar)));
+        weight *= 1 - t * t * (3 - 2 * t);
+      }
+      u += s.x * weight / portrait.scale;
+      v += s.y * weight / portrait.scale;
     }
-    return [x, y];
+    return [portrait.x + (u + this.jolt.x) * portrait.scale, portrait.y + (v + this.jolt.y) * portrait.scale];
   }
 
   pick(px: number, py: number): Point | null {
@@ -358,13 +373,15 @@ export class PortraitEngine {
     let moving = false;
     for (const s of this.slots) {
       if (!s.live) continue;
-      moving = true;
-      this.outlineDirty = true;
       if (s.pointer !== null) {
+        if (s.x === s.tx && s.y === s.ty) continue;
         const k = 1 - Math.exp(-55 * dt);
         const dx = (s.tx - s.x) * k, dy = (s.ty - s.y) * k;
         s.x += dx; s.y += dy;
         s.vx = dx / dt; s.vy = dy / dt;
+        if (Math.hypot(s.tx - s.x, s.ty - s.y) < 0.00001) {
+          s.x = s.tx; s.y = s.ty; s.vx = s.vy = 0;
+        }
       } else {
         for (let i = 0; i < 3; i++) {
           const h = dt / 3;
@@ -374,6 +391,8 @@ export class PortraitEngine {
         }
         if (Math.hypot(s.x, s.y) < 0.0005 && Math.hypot(s.vx, s.vy) < 0.008) { s.live = false; s.x = s.y = 0; }
       }
+      moving = true;
+      this.outlineDirty = true;
     }
     if (Math.hypot(this.jolt.x, this.jolt.y, this.jolt.vx, this.jolt.vy) > 0.0005) {
       moving = true;
@@ -390,24 +409,26 @@ export class PortraitEngine {
     }
     if (this.held && this.stretch > 0.025) this.flush = Math.min(1, this.flush + dt * 0.21 * Math.min(1, this.stretch / 0.22));
     else this.flush = Math.max(0, this.flush - dt * 0.13);
+    const previousShape = this.silhouette;
     this.mix = Math.min(1, this.mix + dt / 0.09);
     if (this.mix === 1) this.a = this.b;
+    if (this.silhouette !== previousShape) this.outlineDirty = true;
     this.draw();
     if (this.outlineDirty) {
       const { x, y, size } = this.stage;
-      this.onShape(this.outline.map((loop) => loop.map((p, i) => {
+      this.onShape(this.silhouette.outline.map((loop) => loop.map((p, i) => {
         const [u, v] = this.deform(p.u, p.v);
         return `${i ? "L" : "M"}${(x + u * size).toFixed(1)},${(y + v * size).toFixed(1)}`;
       }).join("") + "Z").join(""));
       this.outlineDirty = false;
     }
-    if (moving || this.flush > 0 || this.mix < 1) this.wake();
+    if (moving || (this.flush > 0 && (this.flush < 1 || !this.held)) || this.mix < 1) this.wake();
     else this.last = 0;
   };
 
   private draw() {
     const gl = this.gl, u = this.uniforms;
-    const { backdrop, cheeks, face, nose } = rig;
+    const { backdrop } = rig;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -419,11 +440,7 @@ export class PortraitEngine {
     this.slots.forEach((s, i) => { if (s.live) this.grabs.set([s.u, s.v, s.x, s.y], i * 4); });
     gl.uniform4fv(u["uGrab[0]"], this.grabs);
     gl.uniform2f(u.uJolt, this.jolt.x, this.jolt.y);
-    gl.uniform4f(u.uBackdrop, backdrop.x, backdrop.y, backdrop.rx, backdrop.ry);
-    gl.uniform3f(u.uBackdropShape, Math.cos(backdrop.angle), Math.sin(backdrop.angle), backdrop.power);
-    gl.uniform4f(u.uCheeks, cheeks[0].x, cheeks[0].y, cheeks[1].x, cheeks[1].y);
-    gl.uniform4f(u.uFace, face.x, face.y, face.rx, face.ry);
-    gl.uniform3f(u.uNose, nose.x, nose.y, nose.r);
+    gl.uniform3f(u.uBackdrop, backdrop.x, backdrop.y, backdrop.r);
     gl.uniform1f(u.uFlush, this.flush);
     gl.uniform1f(u.uMix, this.mix);
     gl.activeTexture(gl.TEXTURE2);
@@ -452,6 +469,6 @@ export class PortraitEngine {
     if (this.program) gl.deleteProgram(this.program);
     this.textures.clear();
     this.blushLayers.clear();
-    this.outline = [];
+    this.silhouettes.clear();
   }
 }

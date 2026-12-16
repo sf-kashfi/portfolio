@@ -1,3 +1,5 @@
+import { clipStart, rig } from "./portrait-rig";
+
 export const vertexShader = `#version 300 es
 in vec2 aUv;
 uniform vec2 uView;
@@ -9,16 +11,22 @@ out vec2 vUv;
 out vec2 vStage;
 out float vStretch;
 void main() {
-  vec2 position = uPortrait.xy + (aUv + uJolt) * uPortrait.z;
+  vec2 uv = aUv;
   float stretch = 0.0;
+  const float variance = ${rig.pullRadius} * ${rig.pullRadius};
   for (int i = 0; i < 4; i++) {
-    vec2 d = aUv - uGrab[i].xy;
-    float len = length(uGrab[i].zw);
-    float sigma = 0.064 * (1.0 + 0.4 * len);
-    float w = exp(-dot(d,d) / (2.0 * sigma * sigma));
-    position += uGrab[i].zw * w;
-    stretch += w * len;
+    vec2 drag = uGrab[i].zw;
+    if (dot(drag,drag) == 0.0) continue;
+    // Compose pulls, widening only along the compression axis (see deform).
+    vec2 d = uv - uGrab[i].xy;
+    float forward = max(0.0, dot(d,drag));
+    float distance2 = dot(d,d) - forward*forward / (dot(drag,drag) + variance / (0.75*0.75));
+    float w = exp(-distance2 / (2.0 * variance));
+    if (drag.y < 0.0) w *= 1.0 - smoothstep(${rig.neck.collar}, ${rig.shirtEdge}, uv.y);
+    uv += drag * w / uPortrait.z;
+    stretch += w * length(drag);
   }
+  vec2 position = uPortrait.xy + (uv + uJolt) * uPortrait.z;
   vUv = aUv;
   vStage = position;
   vStretch = stretch;
@@ -36,25 +44,17 @@ uniform sampler2D uB;
 uniform highp sampler2DArray uBlush;
 uniform vec2 uBlushLayers;
 uniform float uMix;
-uniform vec4 uBackdrop;
-uniform vec3 uBackdropShape;
-uniform vec4 uCheeks;
-uniform vec4 uFace;
-uniform vec3 uNose;
+uniform vec3 uBackdrop;
 uniform float uFlush;
 out vec4 outColor;
-float blob(vec2 p, vec2 c, float r) {
-  vec2 d = p-c;
-  return exp(-dot(d,d)/(2.0*r*r));
-}
-vec4 flushedSkin(vec4 c, float layer) {
+vec4 flushedSkin(vec4 c, float layer, float strength) {
   vec3 rgb = c.a > 0.001 ? c.rgb/c.a : vec3(0.0);
   float mask = texture(uBlush,vec3(vUv,layer)).r;
   // Recheck full-resolution source colour at feature edges: the small mask's
   // bilinear filtering must never warm a hair, white tooth or eye pixel.
   float skin = smoothstep(0.025,0.11,rgb.g-rgb.b)
     *smoothstep(0.30,0.58,rgb.r)*smoothstep(0.075,0.20,rgb.r-rgb.g);
-  float amount = mask*skin;
+  float amount = 0.65*mask*skin*strength;
   // Multiplicative colour keeps the original highlight/shadow texture; use
   // red-channel headroom instead of gain to avoid clipping away highlights.
   rgb.r += (1.0-rgb.r)*0.75*amount;
@@ -62,34 +62,17 @@ vec4 flushedSkin(vec4 c, float layer) {
   return vec4(rgb*c.a,c.a);
 }
 void main() {
-  // Both textures are premultiplied: interpolate before unpremultiplying.
+  // Tint each registered texture independently, then blend premultiplied RGBA.
   vec4 a = texture(uA,vUv), b = texture(uB,vUv);
-  vec4 c = mix(a,b,uMix);
-  // Clip AFTER deformation in fixed stage space, using the same rotated
-  // superellipse as the SVG and CPU picker. The head can break the top edge.
-  vec2 d = vStage-uBackdrop.xy;
-  vec2 p = vec2(uBackdropShape.x*d.x+uBackdropShape.y*d.y,
-    -uBackdropShape.y*d.x+uBackdropShape.x*d.y)/uBackdrop.zw;
-  float distanceToEdge = pow(abs(p.x),uBackdropShape.z)+pow(abs(p.y),uBackdropShape.z)-1.0;
-  float aa = max(fwidth(distanceToEdge),0.00001);
-  float pebble = 1.0-smoothstep(-aa*0.5,aa*0.5,distanceToEdge);
-  c *= vStage.y <= uBackdrop.y ? 1.0 : pebble;
-  vec3 rgb = c.a > 0.001 ? c.rgb/c.a : vec3(0.0);
-  float oval = 1.0-smoothstep(0.78,1.0,length((vUv-uFace.xy)/uFace.zw));
-  // Warm skin only; dark hair, clothes, white eyes and the backdrop stay clean.
-  float skin = smoothstep(0.035,0.14,rgb.r-rgb.b)*smoothstep(0.16,0.38,rgb.r)*oval;
-  float blush = blob(vUv,uCheeks.xy,0.039)+blob(vUv,uCheeks.zw,0.039)+0.7*blob(vUv,uNose.xy,uNose.z);
-  // Preserve the original rosy cheeks through 50% patience, exactly. Below
-  // that point replace the old face-wide oval, rather than intensifying it.
-  float subtleFlush = min(uFlush,0.5);
-  float amount = (blush*smoothstep(0.0,0.5,subtleFlush)+0.8*oval*smoothstep(0.4,1.0,subtleFlush)+min(vStretch*0.35,0.2))*skin;
-  rgb *= mix(vec3(1.0),vec3(1.08,0.58,0.57),clamp(amount,0.0,0.85));
-  if (uFlush > 0.5) {
-    // Tint each expression before crossfading. A cheek from one texture must
-    // not lend its skin mask to the other's moving eyes, teeth or hair.
-    vec4 warm = mix(flushedSkin(a,uBlushLayers.x),flushedSkin(b,uBlushLayers.y),uMix);
-    vec3 warmRgb = warm.a > 0.001 ? warm.rgb/warm.a : vec3(0.0);
-    rgb = mix(rgb,warmRgb,smoothstep(0.5,1.0,uFlush));
+  float strength = min(1.0, smoothstep(0.0, 1.0, uFlush) + min(vStretch*0.35, 0.2));
+  if (strength > 0.0) {
+    a = flushedSkin(a, uBlushLayers.x, strength);
+    b = flushedSkin(b, uBlushLayers.y, strength);
   }
-  outColor = vec4(rgb*c.a,c.a);
+  vec4 c = mix(a,b,uMix);
+  // Fixed stage-space clip after deformation. The crown can break the top edge.
+  float distanceToEdge = length(vStage-uBackdrop.xy)-uBackdrop.z;
+  float aa = max(fwidth(distanceToEdge),0.00001);
+  float disc = 1.0-smoothstep(-aa*0.5,aa*0.5,distanceToEdge);
+  outColor = c * (vStage.y <= ${clipStart} ? 1.0 : disc);
 }`;

@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test:gallery": "node --experimental-strip-types --test lib/gallery-crop.test.mjs"
+    "test:gallery": "node --experimental-strip-types --test lib/gallery-crop.test.mjs",
+    "test:portrait": "node --experimental-strip-types --test components/face/portrait-rig.test.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "latest",

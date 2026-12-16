@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef } from "react";
+import { preload } from "react-dom";
 import { backdropPath, expressions, faceSource, grabExpression, portraitMaskPath, releaseExpressions, rig, type Expression } from "./face/portrait-rig";
 import type { PortraitEngine } from "./face/engine";
 
@@ -8,6 +9,7 @@ const BLEED = 0.35;
 const HOLD_MS = 5000;
 
 export function HeroVisual() {
+  preload(faceSource("base"), { as: "image", type: "image/webp", fetchPriority: "high" });
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const hitRef = useRef<SVGSVGElement>(null);
@@ -27,8 +29,7 @@ export function HeroVisual() {
     let engine: PortraitEngine | null = null;
     let disposed = false;
     let visible = true;
-    let initFrame = 0;
-    let warmTimer = 0;
+    let resumeGazeAt = 0;
     let idleTimer = 0;
     let meterTimer = 0;
     let face: Expression = "base";
@@ -39,6 +40,7 @@ export function HeroVisual() {
     let lastPointer: { x: number; y: number } | null = null;
     const available = new Set<Expression>(["base"]);
     const loads = new Set<HTMLImageElement>();
+    const pending = new Set<Expression>();
     const downs = new Map<number, { at: number; x: number; y: number; moved: number; u: number; v: number }>();
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -49,7 +51,7 @@ export function HeroVisual() {
       image.onload = async () => {
         try { await image.decode(); } catch { /* onload has already provided usable pixels */ }
         loads.delete(image);
-        resolve(disposed ? null : image);
+        resolve(!disposed && image.naturalWidth && image.naturalHeight ? image : null);
       };
       image.onerror = () => { loads.delete(image); resolve(null); };
       image.src = faceSource(key);
@@ -71,8 +73,30 @@ export function HeroVisual() {
       return { x: clientX - rect.left + root.clientWidth * BLEED, y: clientY - rect.top + root.clientHeight * BLEED };
     };
 
+    const prepare = async (key: Expression) => {
+      const current = engine;
+      if (!current || available.has(key) || pending.has(key)) return;
+      pending.add(key);
+      const image = await load(key);
+      if (disposed || current !== engine) return;
+      pending.delete(key);
+      if (!image) return;
+      try {
+        current.addExpression(key, image);
+        available.add(key);
+      } catch (error) {
+        console.warn("Could not prepare portrait expression", key, error);
+        return;
+      }
+      if (requested === key) show(key);
+    };
+
     const show = (next: Expression) => {
       requested = next;
+      if (!available.has(next)) {
+        void prepare(next);
+        return;
+      }
       const resolved = engine?.setFace(next) ?? "base";
       if (face !== resolved) {
         face = resolved;
@@ -85,7 +109,7 @@ export function HeroVisual() {
       if (!cursor || !engine) return "base";
       const p = local(cursor.x, cursor.y);
       const at = engine.pick(p.x, p.y);
-      if (at && Math.hypot(at.u - rig.nose.x, at.v - rig.nose.y) < rig.nose.r * 1.35) return "x_cross";
+      if (at && Math.hypot(at.u - rig.nose.x, at.v - rig.nose.y) <= rig.nose.r) return "x_cross";
       const rect = root.getBoundingClientRect();
       const dx = (cursor.x - rect.left) / rect.width - 0.5;
       if (dx < -0.16) return "l_left";
@@ -102,11 +126,12 @@ export function HeroVisual() {
     };
 
     const resetIdle = () => {
+      resumeGazeAt = performance.now() + 400;
       window.clearTimeout(idleTimer);
       idleTimer = window.setTimeout(() => {
         if (disposed || downs.size) return;
         mode = "neutral";
-        show("base");
+        show(neutral());
       }, HOLD_MS);
     };
 
@@ -141,7 +166,7 @@ export function HeroVisual() {
       }
       if (event.pointerType === "mouse") {
         const p = local(event.clientX, event.clientY);
-        const at = engine?.pick(p.x, p.y);
+        const at = !d && engine?.pick(p.x, p.y);
         ringAt(event, !!d || !!at);
         path.style.cursor = at || d ? "none" : "";
       }
@@ -180,6 +205,18 @@ export function HeroVisual() {
       // Avoid expensive picking when the mouse has not actually moved.
       if (lastPointer?.x === cursor.x && lastPointer?.y === cursor.y) return;
       lastPointer = cursor;
+      if (mode === "after") {
+        window.clearTimeout(idleTimer);
+        const remaining = resumeGazeAt - performance.now();
+        if (remaining > 0) {
+          idleTimer = window.setTimeout(() => {
+            mode = "neutral";
+            show(neutral());
+          }, remaining);
+          return;
+        }
+        mode = "neutral";
+      }
       if (mode === "neutral") show(neutral());
     };
     const leave = () => { if (!downs.size) ring.dataset.on = "false"; };
@@ -199,7 +236,14 @@ export function HeroVisual() {
     const contextLost = (event: Event) => {
       event.preventDefault();
       cancel();
+      window.clearTimeout(idleTimer);
+      window.clearInterval(meterTimer);
       engine?.destroy(); engine = null;
+      available.clear();
+      available.add("base");
+      pending.clear();
+      mode = "neutral";
+      show("base");
       root.dataset.ready = "false";
       root.dataset.failed = "true";
       ring.dataset.on = "false";
@@ -232,46 +276,46 @@ export function HeroVisual() {
       if (disposed) return;
       if (!base) { root.dataset.failed = "true"; return; }
       try {
-        engine = new module.PortraitEngine(canvas, base, motion.matches, (d) => path.setAttribute("d", d));
+        engine = new module.PortraitEngine(canvas, base, motion.matches, (d) => {
+          path.setAttribute("d", d);
+          if (root.dataset.ready !== "true") {
+            delete root.dataset.failed;
+            root.dataset.ready = "true";
+          }
+        });
         layout();
         engine.pause(!visible || document.hidden);
-        initFrame = requestAnimationFrame(() => {
-          if (!disposed && engine) root.dataset.ready = "true";
-        });
-      } catch {
+        show(neutral());
+      } catch (error) {
+        console.warn("Using static portrait", error);
         root.dataset.failed = "true";
         return;
       }
+
       const queue = (Object.keys(expressions) as Expression[]).filter((key) => key !== "base");
-      
+      const current = engine;
       const warm = async () => {
-        if (disposed || !engine) return;
-        if (!visible || document.hidden) { warmTimer = window.setTimeout(warm, 700); return; }
-        const key = queue.shift();
-        if (!key) return;
-        const image = await load(key);
-        if (disposed || !engine) return;
-        if (image) {
-          try {
-            engine.addExpression(key, image);
-            available.add(key);
-            if (requested === key) show(key);
-          } catch { /* Missing/unusable expressions resolve to neutral. */ }
+        while (!disposed && current === engine && queue.length) {
+          if (!visible || document.hidden) {
+            await new Promise((resolve) => window.setTimeout(resolve, 700));
+            continue;
+          }
+          await prepare(queue.shift()!);
         }
-        warmTimer = window.setTimeout(warm, 80);
       };
-      warmTimer = window.setTimeout(warm, 180);
+      // Limit simultaneous decodes to two during background loading.
+      for (let i = 0; i < 2; i++) void warm();
       meterTimer = window.setInterval(() => {
         if (!visible || document.hidden || !engine) return;
         patienceRef.current!.style.transform = `scaleX(${1 - engine.flush})`;
       }, 200);
     };
-    void init().catch(() => { if (!disposed) root.dataset.failed = "true"; });
+    const start = () => void init().catch(() => { if (!disposed) root.dataset.failed = "true"; });
+    canvas.addEventListener("webglcontextrestored", start);
+    start();
 
     return () => {
       disposed = true;
-      cancelAnimationFrame(initFrame);
-      window.clearTimeout(warmTimer);
       window.clearTimeout(idleTimer);
       window.clearInterval(meterTimer);
       for (const image of loads) { image.onload = null; image.onerror = null; image.src = ""; }
@@ -292,6 +336,7 @@ export function HeroVisual() {
       document.removeEventListener("visibilitychange", visibility);
       motion.removeEventListener("change", motionChange);
       canvas.removeEventListener("webglcontextlost", contextLost);
+      canvas.removeEventListener("webglcontextrestored", start);
       engine?.destroy();
       root.dataset.ready = "false";
     };
