@@ -1209,10 +1209,13 @@ button, a { -webkit-tap-highlight-color: transparent; }
     box-shadow: var(--shadow-soft);
   }
 
-  .project-workspace { --cover-ratio: 16 / 9; --cover-bg: var(--surface-lavender); }
+  .project-workspace { --cover-ratio: 17 / 10; --cover-bg: var(--surface-lavender); }
   .project-banking { --cover-ratio: 4 / 3; --cover-bg: var(--surface-blue); }
-  .project-investor { --cover-ratio: 3 / 2; --cover-bg: var(--surface-mint); }
-  .project-trading { --cover-ratio: 16 / 9; --cover-bg: var(--surface-warm); }
+  .project-investor { --cover-ratio: 10 / 7; --cover-bg: var(--surface-mint); }
+  .project-trading { --cover-ratio: 17 / 10; --cover-bg: var(--surface-warm); }
+
+  .dark .project-banking { --cover-bg: color-mix(in srgb, var(--surface-blue) 70%, var(--canvas)); }
+  .dark .project-trading { --cover-bg: var(--surface-blue); }
 
   @media (min-width: 768px) {
     .projects-grid { grid-template-columns: repeat(24, minmax(0, 1fr)); }
@@ -1225,13 +1228,10 @@ button, a { -webkit-tap-highlight-color: transparent; }
       row-gap: 0;
     }
 
-    .project-workspace, .project-trading { grid-column: span 13; }
-    .project-banking, .project-investor { grid-column: span 11; }
-  }
-
-  @media (min-width: 1024px) {
     .project-workspace { grid-column: span 14; }
     .project-banking { grid-column: span 10; }
+    .project-investor { grid-column: span 11; }
+    .project-trading { grid-column: span 13; }
   }
 
   .project-preview {
@@ -1252,7 +1252,8 @@ button, a { -webkit-tap-highlight-color: transparent; }
     width: 100%;
     padding: 0;
     border: 0;
-    background: var(--surface-2);
+    overflow: hidden;
+    background: linear-gradient(155deg, color-mix(in srgb, var(--cover-bg) 64%, var(--surface)), var(--cover-bg));
     cursor: zoom-in;
   }
 
@@ -1263,13 +1264,51 @@ button, a { -webkit-tap-highlight-color: transparent; }
   }
 
   .project-cover img {
-    padding: 2.5%;
     object-fit: contain;
   }
 
-  /* The banking collage bleeds to the edges. OMS has transparent vertical margins. */
-  .project-cover img { padding: 0; object-fit: cover; }
-  .project-trading .project-cover img { padding-block: 0; object-fit: cover; object-position: 50% 42%; }
+  .project-workspace .project-cover img { padding-inline: 1.5%; }
+  .dark .project-workspace .project-cover img {
+    padding: 0;
+    transform: translateY(2%);
+  }
+
+  /* Keep the middle phone whole while peripheral screens bleed off the card. */
+  .project-banking .project-cover img {
+    object-fit: cover;
+    object-position: 65% bottom;
+    transform: scale(1.13);
+    transform-origin: 80% bottom;
+  }
+
+  .project-investor .project-cover img {
+    padding-inline: 2%;
+    filter: drop-shadow(0 5px 5px rgb(22 53 40 / 12%));
+  }
+
+  /* The OMS chart starts 14% down the transparent 4:3 canvas. */
+  .project-trading .project-cover img {
+    object-fit: cover;
+    object-position: 50% 42%;
+    padding-inline: 2%;
+    filter: drop-shadow(0 6px 6px rgb(28 32 41 / 16%));
+  }
+
+  .dark .project-cover img {
+    filter: drop-shadow(0 6px 6px rgb(0 0 0 / 22%));
+  }
+
+  .dark .project-trading .project-cover img {
+    object-position: 50% 40%;
+    padding-inline: 1.5% 0;
+    filter: brightness(1.06) drop-shadow(0 6px 6px rgb(0 0 0 / 22%));
+  }
+
+  @media (max-width: 959px) {
+    .project-workspace .project-cover img { padding-inline: 0.5%; }
+    .project-investor .project-cover img,
+    .project-trading .project-cover img { padding-inline: 1%; }
+  }
 
   .project-cover:focus-visible::after {
     content: "";
@@ -1793,7 +1832,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
     container-type: inline-size;
     display: flex;
     flex-direction: column;
-    padding: clamp(14px, 1.4vw, 20px) clamp(14px, 1.6vw, 22px) 6px;
+    padding: clamp(12px, 1.25vw, 18px) clamp(14px, 1.6vw, 22px) 6px;
   }
 
   .project-eyebrow,
@@ -1812,8 +1851,8 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .confidential { color: var(--muted); }
 
   .project-copy h3 {
-    margin: 0 0 5px;
-    font-size: clamp(1.125rem, 7.5cqi, var(--text-card));
+    margin: 0 0 4px;
+    font-size: clamp(1.25rem, 2.2vw, 1.375rem);
     font-weight: 700;
     letter-spacing: -0.035em;
     line-height: 1.2;
@@ -1837,18 +1876,30 @@ button, a { -webkit-tap-highlight-color: transparent; }
   }
 
   .project-meta > span {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
     color: var(--muted);
     font: 0.6875rem/1.5 var(--font-geist-mono), monospace;
-    text-wrap: balance;
+  }
+
+  .project-meta > span > span {
+    background: var(--surface-2);
+    border-radius: 6px;
+    padding: 3px 7px;
   }
 
   .project-meta .text-link { flex: none; }
 
-  @container (max-width: 360px) {
+  @container (max-width: 384px) {
     .project-meta > span > span:nth-child(3) { display: none; }
   }
 
-  @container (max-width: 246px) {
+  @container (max-width: 248px) {
+    .project-copy h3 { font-size: 1.125rem; }
+  }
+
+  @container (max-width: 258px) {
     .project-meta > span > span:nth-child(2) { display: none; }
   }
 

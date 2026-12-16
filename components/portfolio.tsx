@@ -422,7 +422,7 @@ function FeaturedProjectCard({ project, index }: { project: Project; index: numb
         <p>{project.cover?.caption ?? project.summary}</p>
         <div className="project-meta">
           <span>
-            {project.tech.slice(0, 3).map((tech, i) => <span key={tech}>{i > 0 && " · "}{tech}</span>)}
+            {project.tech.slice(0, 3).map((tech) => <span key={tech}>{tech}</span>)}
           </span>
           <ProjectDialog project={project} />
         </div>

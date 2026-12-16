@@ -35,16 +35,19 @@ function ProjectCover({ project }: { project: Project }) {
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
   if (!mounted || !project.cover) return null;
 
-  const wide = project.previewVariant === "workspace" || project.previewVariant === "trading";
+  // Account for the full width of the banking collage, including its bleed.
+  const sizes = project.previewVariant === "banking"
+    ? "(max-width: 767px) 102vw, (max-width: 1349px) 46vw, 610px"
+    : project.previewVariant === "investor"
+      ? "(max-width: 767px) 90vw, (max-width: 1349px) 40vw, 525px"
+      : "(max-width: 767px) 90vw, (max-width: 1349px) 51vw, 680px";
   return (
     <Image
       src={resolvedTheme === "dark" ? project.cover.dark : project.cover.light}
       alt=""
       fill
       draggable={false}
-      sizes={wide
-        ? "(max-width: 767px) 90vw, (max-width: 1349px) 50vw, 680px"
-        : "(max-width: 767px) 90vw, (max-width: 1349px) 40vw, 525px"}
+      sizes={sizes}
     />
   );
 }
