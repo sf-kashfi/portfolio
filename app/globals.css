@@ -91,7 +91,7 @@
 html {
   overflow-x: clip;
   scroll-behavior: smooth;
-  scroll-padding-top: 108px;
+  scroll-padding-top: calc(108px + var(--safe-top));
   scrollbar-gutter: stable;
 }
 
@@ -170,7 +170,6 @@ button, a { -webkit-tap-highlight-color: transparent; }
     margin-bottom: var(--panel-gap);
     overflow: hidden;
     isolation: isolate;
-    scroll-margin-top: 104px;
     border: 1px solid var(--line);
     border-radius: var(--section-radius);
     background: var(--surface);
@@ -375,24 +374,26 @@ button, a { -webkit-tap-highlight-color: transparent; }
     color: var(--muted);
     font-size: 14px;
     touch-action: manipulation;
+    transition: color 180ms ease, background-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
   }
 
   .mobile-nav a:hover,
   .mobile-nav a:focus-visible {
     border-color: color-mix(in srgb, white 30%, var(--line));
     color: var(--text);
-    background: linear-gradient(145deg, var(--surface), var(--surface-2));
+    background: var(--surface-2);
     box-shadow: var(--shadow-small);
   }
 
-  /* Controls --------------------------------------------------------------- */
   .desktop-nav a[aria-current="location"],
   .mobile-nav a[aria-current="location"] {
     color: var(--primary);
     background: var(--primary-soft);
     border-color: transparent;
+    box-shadow: none;
   }
 
+  /* Controls --------------------------------------------------------------- */
   .icon-button,
   .header-cta,
   .button,

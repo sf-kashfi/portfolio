@@ -31,7 +31,7 @@ import { AccordionGallery } from "@/components/accordion-gallery";
 import { FeaturedProjectShowcase } from "@/components/featured-project-showcase";
 import { HeroVisual } from "@/components/hero-visual";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { useEffect, useState, useSyncExternalStore, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type Ref } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import {
@@ -51,7 +51,7 @@ import { cn } from "@/lib/cn";
 import { projectGalleryCrops } from "@/lib/project-gallery-crops";
 import { useSurfaceLight } from "@/lib/use-surface-light";
 
-const navItems = [
+const primaryItems = [
   { label: "Home", href: "#top" },
   { label: "Selected Projects", href: "#work" },
   { label: "Career", href: "#experience" },
@@ -59,6 +59,8 @@ const navItems = [
   { label: "About", href: "#about" },
   { label: "References", href: "#references" },
 ];
+const contactItem = { label: "Contact", href: "#contact" };
+const navItems = [...primaryItems, contactItem];
 
 const formSchema = z.object({
   name: z.string().trim().min(2, "Please enter your name."),
@@ -125,22 +127,62 @@ function Reveal({
   );
 }
 
+function useActiveSection() {
+  const [activeSection, setActiveSection] = useState<string | null>(null);
+
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const sections = navItems.flatMap(({ href }) => {
+      const section = document.getElementById(href.slice(1));
+      return section ? [section] : [];
+    });
+    let frame = 0;
+
+    function update() {
+      frame = 0;
+      const offset = parseFloat(getComputedStyle(root).scrollPaddingTop);
+      const marker = offset + (root.clientHeight - offset) * 0.25;
+      const atEnd = window.scrollY + root.clientHeight >= root.scrollHeight - 1;
+      const current = atEnd
+        ? sections.at(-1)
+        : sections.findLast((section) => section.getBoundingClientRect().top <= marker);
+      setActiveSection(current ? `#${current.id}` : "#top");
+    }
+
+    function scheduleUpdate() {
+      if (!frame) frame = requestAnimationFrame(update);
+    }
+
+    update();
+    const observer = new ResizeObserver(scheduleUpdate);
+    sections.forEach((section) => observer.observe(section));
+    window.addEventListener("scroll", scheduleUpdate, { passive: true });
+    window.addEventListener("resize", scheduleUpdate);
+    window.addEventListener("pageshow", scheduleUpdate);
+    window.addEventListener("hashchange", scheduleUpdate);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      window.removeEventListener("scroll", scheduleUpdate);
+      window.removeEventListener("resize", scheduleUpdate);
+      window.removeEventListener("pageshow", scheduleUpdate);
+      window.removeEventListener("hashchange", scheduleUpdate);
+    };
+  }, []);
+
+  return activeSection;
+}
+
 function Header() {
   const [open, setOpen] = useState(false);
-  const [activeSection, setActiveSection] = useState("#top");
+  const activeSection = useActiveSection();
+  const menuDestination = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        if (entry.isIntersecting) setActiveSection(`#${entry.target.id}`);
-      }
-    }, { rootMargin: "-15% 0px -60% 0px" });
-    document.querySelectorAll(".portfolio-main > section[id]").forEach((section) => observer.observe(section));
     const desktop = window.matchMedia("(min-width: 960px)");
     const closeOnDesktop = () => { if (desktop.matches) setOpen(false); };
     desktop.addEventListener("change", closeOnDesktop);
     return () => {
-      observer.disconnect();
       desktop.removeEventListener("change", closeOnDesktop);
     };
   }, []);
@@ -160,15 +202,19 @@ function Header() {
           <span className="hidden sm:inline md:text-xs lg:text-[15px]">Fatemeh Kashfi</span>
         </a>
         <nav className={cn("desktop-nav", "hidden items-center md:flex")} aria-label="Primary navigation">
-          {navItems.map((item) => (
-            <a key={item.href} href={item.href} aria-current={activeSection === item.href ? "location" : undefined}>
+          {primaryItems.map((item) => (
+            <a key={item.href} href={item.href} aria-current={!open && activeSection === item.href ? "location" : undefined}>
               {item.label}
             </a>
           ))}
         </nav>
         <div className={cn("header-actions", "justify-end")}>
           <ThemeToggle />
-          <a className={cn("header-cta", "hidden min-h-11 md:inline-flex")} href="#contact">
+          <a
+            className={cn("header-cta", "hidden min-h-11 md:inline-flex")}
+            href={contactItem.href}
+            aria-current={!open && activeSection === contactItem.href ? "location" : undefined}
+          >
             Let&apos;s talk <ArrowUpRight size={15} />
           </a>
           <Dialog.Trigger asChild>
@@ -185,20 +231,35 @@ function Header() {
       </header>
       <Dialog.Portal>
         <Dialog.Overlay className="mobile-nav-backdrop" />
-        <Dialog.Content className="mobile-nav" aria-describedby={undefined}>
+        <Dialog.Content
+          className="mobile-nav"
+          aria-describedby={undefined}
+          onCloseAutoFocus={(event) => {
+            if (!menuDestination.current) return;
+            event.preventDefault();
+            menuDestination.current.focus({ preventScroll: true });
+            menuDestination.current = null;
+          }}
+        >
           <div className="mb-2 flex items-center justify-between border-b border-border pb-3">
             <Dialog.Title className="text-sm font-semibold">Explore the portfolio</Dialog.Title>
             <Dialog.Close className="icon-button" aria-label="Close navigation"><X size={18} /></Dialog.Close>
           </div>
           <nav aria-label="Mobile navigation">
             {navItems.map((item) => (
-              <a key={item.href} href={item.href} aria-current={activeSection === item.href ? "location" : undefined} onClick={() => setOpen(false)}>
+              <a
+                key={item.href}
+                href={item.href}
+                aria-current={activeSection === item.href ? "location" : undefined}
+                onClick={(event) => {
+                  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                  menuDestination.current = document.getElementById(item.href.slice(1));
+                  setOpen(false);
+                }}
+              >
                 {item.label} <ChevronRight size={16} />
               </a>
             ))}
-            <a href="#contact" onClick={() => setOpen(false)}>
-              Contact <ChevronRight size={16} />
-            </a>
           </nav>
         </Dialog.Content>
       </Dialog.Portal>
@@ -520,6 +581,7 @@ export function Portfolio({ headline }: { headline: React.ReactNode }) {
       <main id="main-content" className="portfolio-main" tabIndex={-1}>
         <section
           id="top"
+          tabIndex={-1}
           className={cn(
             "hero section-shell",
             "grid grid-cols-1 min-[768px]:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] gap-y-6 gap-x-8",
@@ -575,7 +637,7 @@ export function Portfolio({ headline }: { headline: React.ReactNode }) {
           </div>
         </section>
 
-        <section id="work" className="section section-shell">
+        <section id="work" tabIndex={-1} className="section section-shell">
           <SectionHeading
             index="01"
             eyebrow="Featured Projects"
@@ -600,7 +662,7 @@ export function Portfolio({ headline }: { headline: React.ReactNode }) {
           </Reveal>
         </section>
 
-        <section id="experience" className="section section-shell">
+        <section id="experience" tabIndex={-1} className="section section-shell">
           <SectionHeading
             index="02"
             eyebrow="Career timeline"
@@ -633,7 +695,7 @@ export function Portfolio({ headline }: { headline: React.ReactNode }) {
           </div>
         </section>
 
-        <section id="expertise" className="section section-shell">
+        <section id="expertise" tabIndex={-1} className="section section-shell">
           <SectionHeading
             index="03"
             eyebrow="Engineering practice"
@@ -665,7 +727,7 @@ export function Portfolio({ headline }: { headline: React.ReactNode }) {
           </Reveal>
         </section>
 
-        <section id="about" className="section section-shell">
+        <section id="about" tabIndex={-1} className="section section-shell">
           <div className={cn("about-grid", "grid grid-cols-1 md:grid-cols-2 gap-8")}>
             <Reveal className="about-intro min-w-0">
               <span className="section-kicker"><span>04</span>Profile</span>
@@ -700,7 +762,7 @@ export function Portfolio({ headline }: { headline: React.ReactNode }) {
           </div>
         </section>
 
-        <section id="references" className="section section-shell references-section" aria-labelledby="references-title">
+        <section id="references" tabIndex={-1} className="section section-shell references-section" aria-labelledby="references-title">
           <Reveal className={cn("references-heading", "grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-x-8")}>
             <div className={cn("section-kicker", "md:col-span-12")}>
               <span>05</span>LinkedIn recommendations
@@ -771,6 +833,7 @@ export function Portfolio({ headline }: { headline: React.ReactNode }) {
 
         <section
           id="contact"
+          tabIndex={-1}
           className={cn("section section-shell contact-section", "grid grid-cols-1 md:grid-cols-12")}
         >
           <Reveal className={cn("contact-copy", "min-w-0 md:col-span-5")}>
