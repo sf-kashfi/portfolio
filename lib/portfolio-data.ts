@@ -18,7 +18,7 @@ export type Project = {
   title: string;
   eyebrow: string;
   summary: string;
-  cover?: { light: string; dark: string; caption: string };
+  cover?: { mockup: "workDesk" | "omidBank" | "atom" | "oms"; caption: string };
   challenge: string;
   solution: string;
   achievements: string[];
@@ -53,10 +53,6 @@ const atom = (file: string) => `/images/projects/attom/${file}`;
 const pwa = (file: string) => `/images/projects/pwa/${file}`;
 const sms = (file: string) => `/images/projects/sms/${file}`;
 const workDesk = (file: string) => `/images/projects/wd/${file}`;
-
-function projectCover(path: (file: string) => string, caption: string) {
-  return { light: path("mock-light.png"), dark: path("mock-dark.png"), caption };
-}
 
 export const profile = {
   name: "Fatemeh Kashfi",
@@ -167,7 +163,7 @@ export const experience = [
 const projectCatalog: Project[] = [
   {
     slug: "omid-bank",
-    cover: projectCover(pwa, "Mobile banking for transfers and bill payments."),
+    cover: { mockup: "omidBank", caption: "Mobile banking for transfers and bill payments." },
     title: "Omid Bank",
     eyebrow: "Mobile banking · RTL PWA",
     summary:
@@ -448,7 +444,7 @@ const projectCatalog: Project[] = [
   },
   {
     slug: "order-management",
-    cover: projectCover(oms, "Live market data, order entry and portfolio analysis for traders."),
+    cover: { mockup: "oms", caption: "Live market data, order entry and portfolio analysis for traders." },
     title: "OMS",
     eyebrow: "Financial trading platform",
     summary:
@@ -728,7 +724,7 @@ const projectCatalog: Project[] = [
   },
   {
     slug: "atom-investor",
-    cover: projectCover(atom, "A portal for buying and tracking Pasargad funds."),
+    cover: { mockup: "atom", caption: "A portal for buying and tracking Pasargad funds." },
     title: "Atom Investor (InvestoPod)",
     eyebrow: "Capital markets · Investor platform",
     summary:
@@ -935,7 +931,7 @@ const projectCatalog: Project[] = [
   },
   {
     slug: "enterprise-workspace",
-    cover: projectCover(workDesk, "One browser workspace for 30+ enterprise apps."),
+    cover: { mockup: "workDesk", caption: "One browser workspace for 30+ enterprise apps." },
     title: "Work Desk",
     eyebrow: "Multi-Window Enterprise Workspace",
     summary:

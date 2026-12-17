@@ -1093,6 +1093,10 @@ button, a { -webkit-tap-highlight-color: transparent; }
     gap: var(--grid-gap);
   }
 
+  @media (max-width: 767px) {
+    .projects-grid { margin-inline: calc(10px - var(--section-inline)); }
+  }
+
   .project-card,
   .skill-card,
   .profile-card,
@@ -1209,16 +1213,16 @@ button, a { -webkit-tap-highlight-color: transparent; }
     box-shadow: var(--shadow-soft);
   }
 
-  .project-workspace { --cover-ratio: 17 / 10; --cover-bg: var(--surface-lavender); }
+  .project-workspace { --cover-ratio: 2 / 1; --cover-bg: var(--surface-lavender); }
   .project-banking { --cover-ratio: 4 / 3; --cover-bg: var(--surface-blue); }
-  .project-investor { --cover-ratio: 10 / 7; --cover-bg: var(--surface-mint); }
-  .project-trading { --cover-ratio: 17 / 10; --cover-bg: var(--surface-warm); }
+  .project-investor { --cover-ratio: 3 / 2; --cover-bg: var(--surface-mint); }
+  .project-trading { --cover-ratio: 11 / 6; --cover-bg: var(--surface-warm); }
 
   .dark .project-banking { --cover-bg: color-mix(in srgb, var(--surface-blue) 70%, var(--canvas)); }
   .dark .project-trading { --cover-bg: var(--surface-blue); }
 
   @media (min-width: 768px) {
-    .projects-grid { grid-template-columns: repeat(24, minmax(0, 1fr)); }
+    .projects-grid { grid-template-columns: repeat(20, minmax(0, 1fr)); }
 
     /* Share the media and caption baselines within each pair. */
     .project-card {
@@ -1228,10 +1232,10 @@ button, a { -webkit-tap-highlight-color: transparent; }
       row-gap: 0;
     }
 
-    .project-workspace { grid-column: span 14; }
-    .project-banking { grid-column: span 10; }
-    .project-investor { grid-column: span 11; }
-    .project-trading { grid-column: span 13; }
+    .project-workspace { grid-column: span 12; }
+    .project-banking { grid-column: span 8; }
+    .project-investor { grid-column: span 9; }
+    .project-trading { grid-column: span 11; }
   }
 
   .project-preview {
@@ -1264,50 +1268,37 @@ button, a { -webkit-tap-highlight-color: transparent; }
   }
 
   .project-cover img {
-    object-fit: contain;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 100%;
+    height: auto;
+    transform: translate(-50%, -50%);
   }
 
-  .project-workspace .project-cover img { padding-inline: 1.5%; }
-  .dark .project-workspace .project-cover img {
-    padding: 0;
-    transform: translateY(2%);
+  .project-workspace .project-cover img {
+    max-width: none;
+    width: 102%;
+    transform: translate(-49.15%, -52.4%);
   }
 
-  /* Keep the middle phone whole while peripheral screens bleed off the card. */
   .project-banking .project-cover img {
+    height: 100%;
     object-fit: cover;
-    object-position: 65% bottom;
-    transform: scale(1.13);
-    transform-origin: 80% bottom;
   }
 
   .project-investor .project-cover img {
-    padding-inline: 2%;
-    filter: drop-shadow(0 5px 5px rgb(22 53 40 / 12%));
+    width: 97%;
   }
 
-  /* The OMS chart starts 14% down the transparent 4:3 canvas. */
   .project-trading .project-cover img {
-    object-fit: cover;
-    object-position: 50% 42%;
-    padding-inline: 2%;
-    filter: drop-shadow(0 6px 6px rgb(28 32 41 / 16%));
+    transform: translate(-50%, -44.5%);
   }
 
-  .dark .project-cover img {
-    filter: drop-shadow(0 6px 6px rgb(0 0 0 / 22%));
-  }
-
-  .dark .project-trading .project-cover img {
-    object-position: 50% 40%;
-    padding-inline: 1.5% 0;
-    filter: brightness(1.06) drop-shadow(0 6px 6px rgb(0 0 0 / 22%));
-  }
-
-  @media (max-width: 959px) {
-    .project-workspace .project-cover img { padding-inline: 0.5%; }
-    .project-investor .project-cover img,
-    .project-trading .project-cover img { padding-inline: 1%; }
+  .project-trading .project-cover img[data-cover-theme="dark"] {
+    max-width: none;
+    width: 104%;
+    transform: translate(-48%, -45.5%);
   }
 
   .project-cover:focus-visible::after {

@@ -7,6 +7,21 @@ import { animate, motionValue } from "framer-motion";
 import { useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from "react";
 import { useTheme } from "next-themes";
 import type { Project, ProjectPreviewImage } from "@/lib/portfolio-data";
+import workDeskLight from "@/public/images/projects/wd/mock-light.webp";
+import workDeskDark from "@/public/images/projects/wd/mock-dark.png";
+import omidBankLight from "@/public/images/projects/pwa/mock-light.png";
+import omidBankDark from "@/public/images/projects/pwa/mock-dark.png";
+import atomLight from "@/public/images/projects/attom/mock-light.png";
+import atomDark from "@/public/images/projects/attom/mock-dark.png";
+import omsLight from "@/public/images/projects/oms/mock-light.webp";
+import omsDark from "@/public/images/projects/oms/mock-dark.png";
+
+const mockups = {
+  workDesk: { light: workDeskLight, dark: workDeskDark, desktopSize: "min(54vw, 720px)" },
+  omidBank: { light: omidBankLight, dark: omidBankDark, desktopSize: "min(35vw, 465px)" },
+  atom: { light: atomLight, dark: atomDark, desktopSize: "min(39vw, 510px)" },
+  oms: { light: omsLight, dark: omsDark, desktopSize: "min(50vw, 675px)" },
+};
 
 type Screenshot = ProjectPreviewImage & { width: number; height: number };
 
@@ -32,24 +47,25 @@ const emptySubscribe = () => () => {};
 
 function ProjectCover({ project }: { project: Project }) {
   const { resolvedTheme } = useTheme();
+  const [loadedTheme, setLoadedTheme] = useState<"light" | "dark">();
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
   if (!mounted || !project.cover) return null;
 
-  // Account for the full width of the banking collage, including its bleed.
-  const sizes = project.previewVariant === "banking"
-    ? "(max-width: 767px) 102vw, (max-width: 1349px) 46vw, 610px"
-    : project.previewVariant === "investor"
-      ? "(max-width: 767px) 90vw, (max-width: 1349px) 40vw, 525px"
-      : "(max-width: 767px) 90vw, (max-width: 1349px) 51vw, 680px";
-  return (
+  const mockup = mockups[project.cover.mockup];
+  const theme = resolvedTheme === "dark" ? "dark" : "light";
+  const variants: ("light" | "dark")[] = loadedTheme && loadedTheme !== theme ? [loadedTheme, theme] : [theme];
+  return variants.map((variant) => (
     <Image
-      src={resolvedTheme === "dark" ? project.cover.dark : project.cover.light}
+      key={variant}
+      src={mockup[variant]}
+      data-cover-theme={variant}
+      onLoad={() => setLoadedTheme(variant)}
+      style={{ opacity: loadedTheme && loadedTheme !== variant ? 0 : 1 }}
       alt=""
-      fill
       draggable={false}
-      sizes={sizes}
+      sizes={`(max-width: 767px) 93vw, ${mockup.desktopSize}`}
     />
-  );
+  ));
 }
 
 export function FeaturedProjectShowcase({ project }: { project: Project }) {
